@@ -3,7 +3,17 @@
 import { spawn } from "node:child_process"; import { existsSync } from "node:fs"; import { fileURLToPath } from "node:url";
 const [link, pc, phone, profile] = process.argv.slice(2), url = new URL(link), wait = ms => new Promise(r => setTimeout(r, ms));
 const serve = async () => { const p = spawn("node", [fileURLToPath(new URL("../cloud/serve.mjs", import.meta.url)), url.port, pc, phone], { stdio: ["pipe", "pipe", "inherit"] }); await new Promise(r => p.stdout.once("data", r)); return p; };
-const exe = ["C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"].find(existsSync);
+const exe = [
+  process.env.CHROME,
+  "C:/Program Files/Google/Chrome/Application/chrome.exe",
+  "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+  "/usr/bin/google-chrome",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+  "/snap/bin/chromium",
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+].filter(Boolean).find(existsSync);
+if (!exe) { console.error("No Chrome/Chromium/Edge binary found. Install one or set CHROME=/path/to/browser."); process.exit(2); }
 let node = await serve(); const chrome = spawn(exe, ["--headless=new", "--remote-debugging-port=9333", "--user-data-dir=" + profile, "--no-first-run", "--window-size=390,844", "about:blank"], { stdio: "ignore" });
 let failed = 0; const check = (what, ok) => { console.log((ok ? "ok    " : "FAIL  ") + what); if (!ok) failed++; };
 try {

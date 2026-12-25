@@ -2,7 +2,18 @@
 // node extension-read.mjs <empty profile folder> <output folder>
 import { spawn } from "node:child_process"; import { existsSync, readFileSync, writeFileSync } from "node:fs"; import { join } from "node:path"; import { fileURLToPath } from "node:url";
 const [profile, out] = process.argv.slice(2), wait = ms => new Promise(r => setTimeout(r, ms)), code = readFileSync(fileURLToPath(new URL("../extension/read.js", import.meta.url)), "utf8").replace("export ", "");
-const exe = ["C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"].find(existsSync), chrome = spawn(exe, ["--headless=new", "--remote-debugging-port=9334", "--user-data-dir=" + profile, "--no-first-run", "about:blank"], { stdio: "ignore" });
+const exe = [
+  process.env.CHROME,
+  "C:/Program Files/Google/Chrome/Application/chrome.exe",
+  "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+  "/usr/bin/google-chrome",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+  "/snap/bin/chromium",
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+].filter(Boolean).find(existsSync);
+if (!exe) { console.error("No Chrome/Chromium/Edge binary found. Install one or set CHROME=/path/to/browser."); process.exit(2); }
+const chrome = spawn(exe, ["--headless=new", "--remote-debugging-port=9334", "--user-data-dir=" + profile, "--no-first-run", "about:blank"], { stdio: "ignore" });
 let failed = 0; const check = (w, ok) => { console.log((ok ? "ok    " : "FAIL  ") + w); if (!ok) failed++; };
 const pages = [
   ["chatgpt.com", "<title>Kerning</title><nav>History</nav><div data-message-author-role=user>How tight should titles be?</div><div data-message-author-role=assistant><p>Tight, but <b>not touching</b>.</p><script>var x='hidden'</script></div>", r => r.recognised && r.source === "ChatGPT" && r.messages.length === 2 && r.messages[1].text === "Tight, but not touching."],

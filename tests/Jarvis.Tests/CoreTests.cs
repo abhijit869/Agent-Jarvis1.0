@@ -338,3 +338,52 @@ public class SceneTests
         var s = b.Start(p, issues, null, null); Assert.StartsWith("Good afternoon, sir.", s.Spoken); Assert.Contains("Rushed", s.Spoken); Assert.True(s.Serious); s.Scene.Checked(Path.GetTempPath());
     }
 }
+
+public class ConfigTests
+{
+    [Fact] public void Defaults_match_spec_and_shutdown_stays_gated_to_overnight()
+    {
+        using var r = new Rig();
+        var cfg = OwnerConfig.From(r.Settings);
+        Assert.Equal("Asia/Kolkata", cfg.Timezone);
+        Assert.Equal(new TimeOnly(13, 0), cfg.PersonalTimeStart);
+        Assert.Equal(new TimeOnly(14, 50), cfg.WorkPrepTime);
+        Assert.Equal(new TimeOnly(15, 0), cfg.WorkStart);
+        Assert.Equal(new TimeOnly(15, 10), cfg.FocusReviewTime);
+        Assert.Equal(new TimeOnly(21, 0), cfg.WorkEnd);
+        Assert.Equal(3, cfg.UploadCadenceDays);
+        Assert.Equal(0m, cfg.AdditionalSpendingLimitInr);
+        Assert.Equal(ExecutionProfile.Interactive, cfg.ExecutionProfile);
+        Assert.False(cfg.ShutdownAfterOvernight);
+
+        // Even if shutdown flag is toggled on, Interactive profile refuses it.
+        r.Settings.Set("overnight.shutdown", "true", Origin.Owner);
+        Assert.False(OwnerConfig.From(r.Settings).ShutdownAfterOvernight);
+
+        r.Settings.Set("execution.profile", "overnight", Origin.Owner);
+        Assert.True(OwnerConfig.From(r.Settings).ShutdownAfterOvernight);
+    }
+
+    [Fact] public void Invalid_bounds_clamp_and_custom_focus_time_is_honored()
+    {
+        using var r = new Rig();
+        r.Settings.Set("cadence.days", "0", Origin.Owner);
+        r.Settings.Set("spending.limit.inr", "-500", Origin.Owner);
+        r.Settings.Set("routine.prep", "14:40", Origin.Owner);
+        r.Settings.Set("routine.focus", "15:25", Origin.Owner);
+        var cfg = OwnerConfig.From(r.Settings);
+        Assert.Equal(1, cfg.UploadCadenceDays);
+        Assert.Equal(0m, cfg.AdditionalSpendingLimitInr);
+        Assert.Equal(new TimeOnly(14, 40), cfg.WorkPrepTime);
+        Assert.Equal(new TimeOnly(15, 25), cfg.FocusReviewTime);
+
+        r.Settings.Set("discipline", "gentle", Origin.Owner);
+        r.Work.StartVideo("Bench", r.At(19, 21), from: "recording");
+        var keeper = new DisciplineKeeper(r.Settings, r.Attention, r.Clock);
+        var watch = new Presence(r.At(18, 15, 15), ActivityReader.Read(new("chrome", "Funny anime episode"), []), TimeSpan.FromMinutes(5));
+        r.Clock.Now = r.At(18, 15, 15);
+        Assert.Null(keeper.Consider(watch, r.Plan()));
+        r.Clock.Now = r.At(18, 15, 25);
+        Assert.NotNull(keeper.Consider(watch with { Now = r.Clock.Now }, r.Plan()));
+    }
+}

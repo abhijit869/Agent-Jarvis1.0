@@ -45,6 +45,7 @@ public sealed class Host : IDisposable
 
         // What the settings window may read and change. Changes are the owner's; models can't reach these.
         k.On("settings", _ => Task.FromResult<object?>(k.Settings.All()));
+        k.On("config", _ => Task.FromResult<object?>(OwnerConfig.From(k.Settings).Summary()));
         k.On("settings.set", a => { var n = a.Str("key")!; k.Settings.Set(n, a.Str("value") ?? "", Origin.Owner); if (n == "eye") k.Pipe.Broadcast("eye", new { kind = a.Str("value") }); if (n.StartsWith("volume") || n == "mute") k.Pipe.Broadcast("volume", Volume()); k.Events.Publish("settings.changed", new { key = n }, Origin.Owner, "settings"); return Done; });
         k.On("status", _ => Task.FromResult<object?>(Status())); k.On("history", a => Task.FromResult<object?>(k.Guardian.History((int)(a.Num("limit") ?? 60)))); k.On("events", a => Task.FromResult<object?>(k.Events.Recent(a.Str("prefix") ?? "", (int)(a.Num("limit") ?? 50))));
         k.On("grants", _ => Task.FromResult<object?>(k.Guardian.Grants())); k.On("grants.set", a => { k.Guardian.SetGrant(a.Str("capability")!, a.Str("scope") ?? "*", a.Str("mode")!, Origin.Owner, a.Num("hours") is { } h ? TimeSpan.FromHours(h) : null); return Done; });
@@ -83,7 +84,7 @@ public sealed class Host : IDisposable
 
     public object Status() => new
     {
-        started = k.Started, memoryMb = Environment.WorkingSet / 1048576, autonomy = k.Guardian.Mode, halted = k.Guardian.Halted, quiet = k.Attention.Mode(k.Presence).Mode, presence = k.Presence, localModel = new { k.Local.Available, k.Local.Running, k.Local.Suspended, loadMs = k.Local.LoadMs }, voice = k.Voice?.Status(),
+        started = k.Started, memoryMb = Environment.WorkingSet / 1048576, autonomy = k.Guardian.Mode, halted = k.Guardian.Halted, quiet = k.Attention.Mode(k.Presence).Mode, presence = k.Presence, config = OwnerConfig.From(k.Settings).Summary(), localModel = new { k.Local.Available, k.Local.Running, k.Local.Suspended, loadMs = k.Local.LoadMs }, voice = k.Voice?.Status(),
         connectors = k.Db.Query<object>("SELECT * FROM connectors ORDER BY id", null, r => new { id = r.Str("id"), state = r.Str("state"), detail = r.StrN("detail"), synced = r.TimeN("synced") }), historyIntact = k.Guardian.VerifyLedger() == null, pending = k.Guardian.Pending(), keys = _keys?.Ready,
     };
 
@@ -138,10 +139,10 @@ public sealed class Host : IDisposable
     /// <summary>Once in a while: is anything going wrong, is it time for something, is the owner drifting?</summary>
     async Task Think()
     {
-        var p = k.Presence; if (p == null || k.Guardian.Halted) return; var now = k.Clock.Now; var r = Routine.From(k.Settings); var t = TimeOnly.FromDateTime(now.LocalDateTime); var day = now.LocalDateTime.ToString("yyyyMMdd"); var here = p.IdleSeconds < 90 && p.Now.AddSeconds(-p.IdleSeconds) > k.ActedAt.AddSeconds(1.5);
+        var p = k.Presence; if (p == null || k.Guardian.Halted) return; var now = k.Clock.Now; var cfg = OwnerConfig.From(k.Settings); var r = Routine.From(k.Settings); var t = TimeOnly.FromDateTime(now.LocalDateTime); var day = now.LocalDateTime.ToString("yyyyMMdd"); var here = p.IdleSeconds < 90 && p.Now.AddSeconds(-p.IdleSeconds) > k.ActedAt.AddSeconds(1.5);
         var plan = k.Plan(); var issues = k.Issues(plan);
         if (here && t >= r.Start.AddMinutes(-12) && t < r.Start.AddMinutes(5)) k.Local.Warm(); // ready by the time work starts
-        if (here && t >= r.Start.AddMinutes(-10) && t < r.Start) { var first = plan.On(now.LocalDateTime.Date).FirstOrDefault(); if (first != null) await k.Offer("prepare." + day, Severity.Attention, $"Work starts in {Phrase.Length((r.Start - t).TotalMinutes)}. First up: {first.Title}.", null, routine: true); }
+        if (here && t >= cfg.WorkPrepTime && t < r.Start) { var first = plan.On(now.LocalDateTime.Date).FirstOrDefault(); if (first != null) await k.Offer("prepare." + day, Severity.Attention, $"Work starts in {Phrase.Length((r.Start - t).TotalMinutes)}. First up: {first.Title}.", null, routine: true); }
         if (here && t >= r.Start && t < r.End) { var b = k.Briefer.Start(plan, issues, null, null); await k.Offer("brief." + day, Severity.Attention, b.Spoken, b.Scene, routine: true); }
         if (here && t >= r.End && t < r.End.AddHours(2)) { var done = k.Work.All(false).Where(x => x.Status == Core.Planning.Status.Done && x.Done?.LocalDateTime.Date == now.LocalDateTime.Date).ToList(); if (done.Count > 0 || plan.Outlooks.Count > 0) { var e = k.Briefer.Evening(plan, done); await k.Offer("evening." + day, Severity.Attention, e.Spoken, e.Scene, routine: true); } }
         if (!here) return;

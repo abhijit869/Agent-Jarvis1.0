@@ -3,6 +3,64 @@ using Jarvis.Core.Store;
 namespace Jarvis.Core.Planning;
 
 public sealed record Span(DateTimeOffset Start, DateTimeOffset End) { public double Minutes => (End - Start).TotalMinutes; }
+public enum ExecutionProfile { Interactive, Overnight }
+
+/// <summary>Validated central configuration for the owner's routine, budget, autonomy and execution profile.</summary>
+public sealed record OwnerConfig(
+    string Timezone,
+    TimeOnly PersonalTimeStart,
+    TimeOnly WorkPrepTime,
+    TimeOnly WorkStart,
+    TimeOnly FocusReviewTime,
+    TimeOnly WorkEnd,
+    int UploadCadenceDays,
+    decimal AdditionalSpendingLimitInr,
+    string AutonomyMode,
+    string DisciplineMode,
+    string ResourceProfile,
+    ExecutionProfile ExecutionProfile,
+    bool ShutdownAfterOvernight)
+{
+    public static OwnerConfig From(Settings s)
+    {
+        var home = s.Time("routine.home", "13:00");
+        var start = s.Time("routine.start", "15:00");
+        var end = s.Time("routine.end", "21:00");
+        var prep = s.Get("routine.prep") is { Length: > 0 } ? s.Time("routine.prep", start.AddMinutes(-10).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)) : start.AddMinutes(-10);
+        var focus = s.Get("routine.focus") is { Length: > 0 } ? s.Time("routine.focus", start.AddMinutes(10).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)) : start.AddMinutes(10);
+        var tz = s.Get("owner.timezone") is { Length: > 0 } z ? z.Trim() : "Asia/Kolkata";
+        var cadence = Math.Max(1, (int)Math.Round(s.Number("cadence.days", 3)));
+        var spend = Math.Max(0m, (decimal)s.Number("spending.limit.inr", 0));
+        var autonomy = s.Get("autonomy", "balanced");
+        var discipline = s.Get("discipline", "gentle");
+        var profile = s.Get("profile", "balanced");
+        var exec = Enum.TryParse<ExecutionProfile>(s.Get("execution.profile"), true, out var ep) ? ep : ExecutionProfile.Interactive;
+        var shutdown = exec == ExecutionProfile.Overnight && s.Flag("overnight.shutdown");
+        return new(tz, home, prep, start, focus, end, cadence, spend, autonomy, discipline, profile, exec, shutdown);
+    }
+
+    public bool TimezoneValid => TryResolveTimezone() != null;
+    public TimeZoneInfo? TryResolveTimezone() { try { return TimeZoneInfo.FindSystemTimeZoneById(Timezone); } catch (Exception e) when (e is TimeZoneNotFoundException or InvalidTimeZoneException) { return null; } }
+    public object Summary() => new
+    {
+        timezone = Timezone,
+        timezoneValid = TimezoneValid,
+        osTimezone = TimeZoneInfo.Local.Id,
+        personalTimeStart = PersonalTimeStart.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture),
+        workPrepTime = WorkPrepTime.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture),
+        workStart = WorkStart.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture),
+        focusReviewTime = FocusReviewTime.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture),
+        workEnd = WorkEnd.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture),
+        uploadCadenceDays = UploadCadenceDays,
+        additionalSpendingLimitInr = AdditionalSpendingLimitInr,
+        autonomyMode = AutonomyMode,
+        disciplineMode = DisciplineMode,
+        resourceProfile = ResourceProfile,
+        executionProfile = ExecutionProfile.ToString().ToLowerInvariant(),
+        shutdownAfterOvernight = ShutdownAfterOvernight,
+    };
+}
+
 public sealed record Routine(TimeOnly Home, TimeOnly Start, TimeOnly End)
 {
     public static Routine From(Settings s) => new(s.Time("routine.home", "13:00"), s.Time("routine.start", "15:00"), s.Time("routine.end", "21:00"));

@@ -10,7 +10,23 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with: { dotnet-version: 10.0.x }
-      # The tests need a sound device and the voice models, so they run on a real PC; here everything is only built.
-      - name: Build
+      # The tests need a sound device and the voice models, so they run on a real PC; here every project is built.
+      - name: Build all projects
         shell: bash
-        run: for p in src/Jarvis.Service src/Jarvis.Cli src/Jarvis.Control src/Jarvis.Spatial tests/Jarvis.Tests; do dotnet build "$p" -c Release --nologo -v q || exit 1; done
+        run: |
+          for p in src/Jarvis.Core src/Jarvis.Hands src/Jarvis.Service src/Jarvis.Cli src/Jarvis.Control src/Jarvis.Shell src/Jarvis.Spatial tests/Jarvis.Tests tests/Jarvis.Live tests/Jarvis.MindLab tests/Jarvis.Practice tests/Jarvis.VoiceLab; do
+            dotnet build "$p" -c Release --nologo -v q || exit 1
+          done
+  cross-platform-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Shell and script syntax
+        run: |
+          bash -n run.sh test.sh scripts/get-models.sh
+          python3 -m py_compile scripts/*.py
+          for f in cloud/worker.js cloud/serve.mjs cloud/app/app.js cloud/app/box.js cloud/app/sw.js extension/background.js extension/read.js tests/*.mjs; do node --check "$f" || exit 1; done
+      - name: Cloud, crypto, phone, and extension smoke tests
+        run: node tests/cloud-smoke.mjs
